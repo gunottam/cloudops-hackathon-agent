@@ -44,10 +44,13 @@ class CloudOpsEnvironment:
         current_step = self.state.step_count
         
         # 1. Process Delayed Effects
-        for eta, effect_fn in list(self.pending_effects):
+        remaining_effects = []
+        for eta, effect_fn in self.pending_effects:
             if current_step >= eta:
                 effect_fn(self.state)
-                self.pending_effects.remove((eta, effect_fn))
+            else:
+                remaining_effects.append((eta, effect_fn))
+        self.pending_effects = remaining_effects
 
         # 2. Apply Action with Side Effects
         self._apply_action(action)
@@ -81,16 +84,24 @@ class CloudOpsEnvironment:
             svc.memory_usage = 10.0
             svc.error_rate = 0.5 # Temporary spike in errors during reboot
             # Delayed effect: Latency spike in next step
-            self.pending_effects.append((self.state.step_count + 1, lambda s: setattr(s.services[target], 'latency_ms', 50.0)))
+            self.pending_effects.append((self.state.step_count + 1, lambda s, t=target: setattr(s.services[t], 'latency_ms', 50.0)))
             self.state.total_cost_penalty += 0.02
 
         elif action.action_type == ActionType.SCALE_UP:
             # Scaling takes time! Effect delayed by 1 step
-            def scale_effect(s):
-                s.services[target].cpu_usage -= 40.0
+            def scale_effect(s, t=target):
+                s.services[t].cpu_usage -= 40.0
                 # Future benefit: reduces drift by half
             self.pending_effects.append((self.state.step_count + 1, scale_effect))
             self.state.total_cost_penalty += 0.08
+
+        elif action.action_type == ActionType.OPTIMIZE_CODE:
+            # Immediate software optimization gain with modest operational cost.
+            svc.cpu_usage *= 0.9
+            svc.error_rate *= 0.7
+            svc.cpu_usage = max(0.0, min(100.0, svc.cpu_usage))
+            svc.error_rate = max(0.0, min(1.0, svc.error_rate))
+            self.state.total_cost_penalty += 0.03
 
     def _apply_dynamics(self):
         for name, svc in self.state.services.items():
@@ -131,9 +142,13 @@ class CloudOpsEnvironment:
         cpu_h = sum([1 - (s.cpu_usage/100) for s in self.state.services.values()]) / 3
         mem_h = sum([1 - (s.memory_usage/100) for s in self.state.services.values()]) / 3
         err_h = sum([1 - s.error_rate for s in self.state.services.values()]) / 3
+        lat_h = sum([
+            max(0.0, min(1.0, 1 - (s.latency_ms / 500.0)))
+            for s in self.state.services.values()
+        ]) / 3
         
         # Base Health (0.7 weight) + Efficiency (0.3 weight)
-        raw_health = (cpu_h * 0.3) + (mem_h * 0.2) + (err_h * 0.5)
+        raw_health = (cpu_h * 0.25) + (mem_h * 0.2) + (err_h * 0.35) + (lat_h * 0.2)
         efficiency = max(0, 1.0 - self.state.total_cost_penalty)
         
         combined = (raw_health * 0.8) + (efficiency * 0.2)
