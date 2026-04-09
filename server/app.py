@@ -1,9 +1,12 @@
 import uvicorn
+import os
+from fastapi import Request
 from fastapi.middleware.cors import CORSMiddleware
 from openenv.core.env_server import create_fastapi_app
 from environment import CloudOpsEnvironment
 from models import CloudOpsAction, CloudOpsObservation
 
+# Initialize the base app
 app = create_fastapi_app(
     CloudOpsEnvironment,
     CloudOpsAction,
@@ -18,9 +21,40 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# HELPER: Meta's grader often sends 'task_id'. 
+# We need to map those IDs back to our levels.
+TASK_MAPPING = {
+    "easy_scaling": "easy",
+    "medium_cascading": "medium",
+    "hard_chaos": "hard"
+}
+
+@app.post("/reset")
+async def custom_reset(request: Request):
+    """
+    Override the default reset to ensure task_id from Meta 
+    is correctly mapped to our Environment levels.
+    """
+    data = await request.json()
+    # Check for Meta's task_id first, then fallback to task_level
+    task_id = data.get("task_id")
+    task_level = TASK_MAPPING.get(task_id, data.get("task_level", "easy"))
+    
+    # Get the environment instance from the app state
+    # The SDK usually stores it in app.state.env
+    env = app.state.env
+    observation = env.reset(task_level=task_level)
+    
+    return {
+        "observation": observation,
+        "done": False,
+        "info": {"task_id": task_id}
+    }
+
 def main():
-    # This is the entry point the validator is looking for
-    uvicorn.run(app, host="0.0.0.0", port=7860)
+    # Use the port from environment variable (HF default is 7860)
+    port = int(os.getenv("PORT", 7860))
+    uvicorn.run(app, host="0.0.0.0", port=port)
 
 if __name__ == "__main__":
     main()

@@ -1,14 +1,15 @@
-environment:
-  name: "stochastic-cloudops-v2"
-  task_level: ["easy", "medium", "hard"]
-  metrics:
-    - cpu_usage
-    - memory_usage
-    - error_rate
-    - latency_ms
-  actions:
-    - scale_up
-    - restart
-    - throttle
-    - optimize_code
-    - no_op
+name: "stochastic-cloudops-v2"
+version: "1.0.0"
+tasks:
+  - id: "easy_scaling"
+    level: "easy"
+  - id: "medium_cascading"
+    level: "medium"
+  - id: "hard_chaos"
+    level: "hard"
+# The grader looks for these keys to bind scores
+metrics:
+  - name: "cpu_usage"
+  - name: "memory_usage"
+  - name: "error_rate"
+  - name: "latency_ms"

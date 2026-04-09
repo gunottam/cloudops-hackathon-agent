@@ -155,10 +155,14 @@ class CloudOpsEnvironment:
         return self._strict_reward_bounds(combined)
 
     def _strict_reward_bounds(self, value: float) -> float:
-        # Enforce open interval (0.01, 0.99) for all reachable states.
-        lower = REWARD_MIN + REWARD_EPS
-        upper = REWARD_MAX - REWARD_EPS
-        return max(lower, min(upper, value))
+        """
+        Guarantees rewards fall strictly within (0, 1) per Meta Hackathon rules.
+        Maps 0.0 -> 0.02 and 1.0 -> 0.98.
+        """
+        # Clip to [0, 1] first
+        clamped = max(0.0, min(1.0, value))
+        # Apply a linear transformation: y = 0.02 + x * 0.96
+        return float(0.02 + (clamped * 0.96))
 
     def _get_observation(self, reward: float = 0.0, done: bool = False) -> CloudOpsObservation:
         # Partial Observability: Add noise and hide 10% of signals
