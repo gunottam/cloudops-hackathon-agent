@@ -1,17 +1,14 @@
-name: SelfHealingCloudOps
-version: 1.0.0
-description: A simulated lightweight Kubernetes-style CloudOps cluster.
-author: "OpenEnv Hacks"
-interface_version: 1.0
-
-resources:
-  cpu: 2
-  memory_gb: 8
-  
-tasks:
-  - id: easy
-    description: Fix the high CPU usage on the web-frontend.
-  - id: medium
-    description: Fix OOM risk and restore down database cache service.
-  - id: hard
-    description: Fix massive cluster failure, overloads globally, and restore down auth service.
+environment:
+  name: "stochastic-cloudops-v2"
+  task_level: ["easy", "medium", "hard"]
+  metrics:
+    - cpu_usage
+    - memory_usage
+    - error_rate
+    - latency_ms
+  actions:
+    - scale_up
+    - restart
+    - throttle
+    - optimize_code
+    - no_op

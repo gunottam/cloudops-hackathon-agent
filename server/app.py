@@ -1,7 +1,7 @@
 import uvicorn
 from fastapi.middleware.cors import CORSMiddleware
 from openenv.core.env_server import create_fastapi_app
-from .environment import CloudOpsEnvironment
+from environment import CloudOpsEnvironment
 from models import CloudOpsAction, CloudOpsObservation
 
 app = create_fastapi_app(

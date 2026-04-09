@@ -13,33 +13,36 @@ HF_TOKEN = os.getenv("HF_TOKEN")
 API_KEY = os.getenv("OPENAI_API_KEY", HF_TOKEN or "dummy-key")
 
 def parse_llm_action(text: str) -> CloudOpsAction:
+    """Robust parser for SRE reasoning and action extraction."""
     action_type = ActionType.NO_OP
-    target_id = None
+    target_service = "gateway" # Default target
     
     text_upper = text.upper()
-    if "RESTART_SERVICE" in text_upper:
-        action_type = ActionType.RESTART_SERVICE
+    # Updated to match the new ActionType Enum
+    if "RESTART" in text_upper:
+        action_type = ActionType.RESTART
     elif "SCALE_UP" in text_upper:
         action_type = ActionType.SCALE_UP
-    elif "SCALE_DOWN" in text_upper:
-        action_type = ActionType.SCALE_DOWN
+    elif "THROTTLE" in text_upper:
+        action_type = ActionType.THROTTLE
+    elif "OPTIMIZE" in text_upper:
+        action_type = ActionType.OPTIMIZE_CODE
         
-    match = re.search(r"target[\s:=]+([a-zA-Z0-9_-]+)", text, re.IGNORECASE)
+    # Regex to find auth-api, payment-db, or gateway in the text
+    match = re.search(r"(auth-api|payment-db|gateway)", text, re.IGNORECASE)
     if match:
-        target_id = match.group(1)
+        target_service = match.group(1).lower()
         
-    return CloudOpsAction(action_type=action_type, target_id=target_id)
+    return CloudOpsAction(action_type=action_type, target_service=target_service)
 
 def main():
     task_level = os.getenv("TASK_LEVEL", "easy")
-    env_name = "self-healing-cloudops"
+    env_name = "stochastic-cloudops-v2"
     
-    # [START] tag strictly formatted
     print(f"[START] task={task_level} env={env_name} model={MODEL_NAME}", flush=True)
     
     client = OpenAI(base_url=API_BASE_URL, api_key=API_KEY)
     env_client = EnvClient("http://127.0.0.1:7860").sync()
-    time.sleep(2)
     
     try:
         result = env_client.reset(task_level=task_level)
@@ -50,28 +53,39 @@ def main():
         return
         
     system_prompt = (
-        "You are an automated DevOps SRE. You will receive cluster telemetry and must issue remediation actions.\n"
-        "Available actions: RESTART_SERVICE, SCALE_UP, SCALE_DOWN, NO_OP.\n"
-        "Output format must include 'action=<ACTION_NAME>' and 'target=<SERVICE_NAME>'.\n"
-        "Valid services: web-frontend, payment-api, auth-service, db-cache."
+        "You are an Advanced SRE Agent. You are managing a cluster with 3 services: auth-api, payment-db, gateway.\n"
+        "Your goal is to maintain system health while minimizing cost and operational noise.\n\n"
+        "CRITICAL SYSTEM DYNAMICS:\n"
+        "1. Metrics are noisy and may have missing signals. Cross-reference CPU, Memory, and Error rates.\n"
+        "2. SCALE_UP is effective but has a 1-step deployment delay and high cost.\n"
+        "3. RESTART is immediate but causes a temporary spike in error rates.\n"
+        "4. Dependencies: auth-api CPU spikes cause gateway errors. payment-db load affects latency.\n\n"
+        "ACTIONS: RESTART, SCALE_UP, THROTTLE, OPTIMIZE_CODE, NO_OP.\n"
+        "FORMAT: Your response must conclude with 'action=<ACTION> target=<SERVICE>'."
     )
     
     messages = [{"role": "system", "content": system_prompt}]
-    
     step_count = 0
-    rewards: List[float] = []
     score_total = 0.0
     success = False
+    rewards = []
     
     while not done and step_count < 15:
         step_count += 1
         
+        # Format metrics clearly for the LLM
+        metrics_summary = "\n".join([
+            f"- {name}: CPU={m.cpu_usage:.1f}%, Mem={m.memory_usage:.1f}%, Err={m.error_rate:.2f}, Lat={m.latency_ms}ms"
+            for name, m in obs.metrics.items()
+        ])
+        
         user_message = (
-            f"Health: {obs.cluster_health_score}\n"
-            f"Alerts: {len(obs.active_alerts)} -> {', '.join(obs.active_alerts)}\n"
-            f"Metrics: {json.dumps(obs.metrics)}\n"
-            "What action do you take?"
+            f"--- STEP {step_count} ---\n"
+            f"Active Alerts: {', '.join(obs.active_alerts) if obs.active_alerts else 'None'}\n"
+            f"Telemetry:\n{metrics_summary}\n"
+            "Analyze metrics and dependencies. What remediation do you apply?"
         )
+        
         messages.append({"role": "user", "content": user_message})
         
         error_msg = "null"
@@ -79,18 +93,17 @@ def main():
             response = client.chat.completions.create(
                 model=MODEL_NAME,
                 messages=messages,
-                temperature=0.0
+                temperature=0.2 # Slight temperature for better reasoning
             )
             llm_text = response.choices[0].message.content
             messages.append({"role": "assistant", "content": llm_text})
             
             action = parse_llm_action(llm_text)
-            action_str = f"{action.action_type.value}:{action.target_id}"
+            action_str = f"{action.action_type.value}:{action.target_service}"
             
         except Exception as e:
-            # Replaces spaces/newlines with underscores so the space-delimited logger doesn't break
             error_msg = str(e).replace('\n', '_').replace(' ', '_') 
-            action = CloudOpsAction(action_type=ActionType.NO_OP)
+            action = CloudOpsAction(action_type=ActionType.NO_OP, target_service="gateway")
             action_str = "ERROR"
             
         if error_msg == "null":
@@ -103,21 +116,20 @@ def main():
                 score_total += reward
             except Exception as e:
                 error_msg = str(e).replace('\n', '_').replace(' ', '_')
-                done = True
-                reward = 0.0
-                rewards.append(0.0)
+                done, reward = True, 0.0
         else:
-            reward = 0.0
-            done = True
+            reward, done = 0.0, True
             
         print(f"[STEP] step={step_count} action={action_str} reward={reward:.2f} done={str(done).lower()} error={error_msg}", flush=True)
         
-        if score_total >= 1.0 or obs.cluster_health_score >= 100.0:
+        # A 0.85 total score is a very strong pass in this stochastic environment
+        if score_total >= 0.85 and not obs.active_alerts:
             success = True
-            done = True
             
     rewards_str = ",".join(f"{r:.2f}" for r in rewards)
-    print(f"[END] success={str(success).lower()} steps={step_count} score={max(0.0, min(1.0, score_total)):.3f} rewards={rewards_str}", flush=True)
+    # Final score normalization to ensure (0, 1) range
+    final_score = max(0.01, min(0.99, score_total / step_count if step_count > 0 else 0))
+    print(f"[END] success={str(success).lower()} steps={step_count} score={final_score:.3f} rewards={rewards_str}", flush=True)
 
 if __name__ == "__main__":
     main()

@@ -7,7 +7,8 @@ class CloudOpsEnvClient(EnvClient[CloudOpsAction, CloudOpsObservation, CloudOpsS
         # Translates our Pydantic action into the JSON dict sent over the wire
         return {
             "action_type": action.action_type.value,
-            "target_id": getattr(action, "target_id", None)
+            "target_service": action.target_service,
+            "parameters": action.parameters or {},
         }
 
     def _parse_result(self, payload: dict) -> StepResult:
@@ -16,9 +17,12 @@ class CloudOpsEnvClient(EnvClient[CloudOpsAction, CloudOpsObservation, CloudOpsS
         observation = CloudOpsObservation(
             done=payload.get("done", False),
             reward=payload.get("reward"),
-            cluster_health_score=obs_data.get("cluster_health_score", 0.0),
+            step_count=obs_data.get("step_count", 0),
             active_alerts=obs_data.get("active_alerts", []),
-            metrics=obs_data.get("metrics", {})
+            metrics=obs_data.get("metrics", {}),
+            total_cost=obs_data.get("total_cost", 0.0),
+            stability_score=obs_data.get("stability_score", 0.0),
+            current_reward=obs_data.get("current_reward", payload.get("reward") or 0.0),
         )
         return StepResult(
             observation=observation,
@@ -29,11 +33,11 @@ class CloudOpsEnvClient(EnvClient[CloudOpsAction, CloudOpsObservation, CloudOpsS
     def _parse_state(self, payload: dict) -> CloudOpsState:
         # Translates the metadata state into our CloudOpsState model
         return CloudOpsState(
-            episode_id=payload.get("episode_id"),
+            services=payload.get("services", {}),
             step_count=payload.get("step_count", 0),
-            max_steps=payload.get("max_steps", 15),
-            resolved_alerts=payload.get("resolved_alerts", 0),
-            total_alerts=payload.get("total_alerts", 0)
+            total_cost_penalty=payload.get("total_cost_penalty", 0.0),
+            budget=payload.get("budget", 100.0),
+            cumulative_penalty=payload.get("cumulative_penalty", 0.0),
         )
 
 # Maintain the 'EnvClient' name for your inference script import

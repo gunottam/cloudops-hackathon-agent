@@ -1,0 +1,10 @@
+Metadata-Version: 2.4
+Name: cloudops-hackathon-agent
+Version: 0.1.0
+Summary: Self-Healing CloudOps Environment for OpenEnv
+Requires-Python: >=3.10
+Requires-Dist: openenv-core
+Requires-Dist: pydantic
+Requires-Dist: fastapi
+Requires-Dist: uvicorn
+Requires-Dist: openai

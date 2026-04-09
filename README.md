@@ -5,6 +5,7 @@ colorFrom: blue
 colorTo: green
 sdk: docker
 pinned: false
+tags: [openenv]
 ---
 
 # Self-Healing CloudOps Environment

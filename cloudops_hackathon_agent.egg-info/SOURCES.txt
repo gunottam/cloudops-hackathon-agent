@@ -1,0 +1,10 @@
+README.md
+pyproject.toml
+cloudops_hackathon_agent.egg-info/PKG-INFO
+cloudops_hackathon_agent.egg-info/SOURCES.txt
+cloudops_hackathon_agent.egg-info/dependency_links.txt
+cloudops_hackathon_agent.egg-info/entry_points.txt
+cloudops_hackathon_agent.egg-info/requires.txt
+cloudops_hackathon_agent.egg-info/top_level.txt
+server/app.py
+server/environment.py

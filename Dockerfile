@@ -1,6 +1,8 @@
 FROM python:3.11-slim
 
 WORKDIR /app
+ENV PYTHONPATH=/app:/app/server
+
 
 # In a real environment, you'd have a requirements.txt, 
 # but installing directly here per standard quickstart.
