@@ -3,11 +3,13 @@ version: "1.0.0"
 tasks:
   - id: "easy_scaling"
     level: "easy"
+    grader: "server.grader:grade_task"
   - id: "medium_cascading"
     level: "medium"
+    grader: "server.grader:grade_task"
   - id: "hard_chaos"
     level: "hard"
-# The grader looks for these keys to bind scores
+    grader: "server.grader:grade_task"
 metrics:
   - name: "cpu_usage"
   - name: "memory_usage"

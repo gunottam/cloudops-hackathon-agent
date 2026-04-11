@@ -12,7 +12,9 @@ dependencies = [
     "pydantic",
     "fastapi",
     "uvicorn",
-    "openai"
+    "openai",
+    "requests",
+    "PyYAML"
 ]
 
 [project.scripts]

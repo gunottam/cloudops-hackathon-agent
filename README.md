@@ -8,13 +8,13 @@ pinned: false
 tags: [openenv]
 ---
 
-# Self-Healing CloudOps Environment
+# Stochastic SRE CloudOps Environment
 
 ## Environment Description & Motivation
 
-This environment simulates a real-world Site Reliability Engineering (SRE) and DevOps scenario. The agent is tasked with monitoring a lightweight, simulated Kubernetes-style microservice cluster. It must diagnose degraded states, investigate alerts, and execute the correct remediation actions (scaling or restarting) to restore the cluster to 100% health.
+This stochastic environment simulates a real-world Site Reliability Engineering (SRE) and DevOps scenario. The agent is tasked with monitoring a lightweight, simulated Kubernetes-style microservice cluster. It must diagnose degraded states, investigate alerts, and execute the correct remediation actions (scaling, optimizing code, or restarting) to restore the cluster to 100% health.
 
-This tackles a core OpenEnv requirement by simulating a task humans actually do: triaging production incidents, navigating false positives, and deploying fixes without destroying system stability.
+This tackles a core OpenEnv requirement by simulating a task humans actually do: triaging production incidents, navigating false positives, handling stochastic drift, and deploying fixes without destroying system stability.
 
 ## Action & Observation Spaces
 

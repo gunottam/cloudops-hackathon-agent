@@ -34,9 +34,18 @@ class CloudOpsEnvironment:
 
     async def reset_async(self, seed=None, episode_id=None, **kwargs) -> CloudOpsObservation:
         # OpenEnv server compatibility: allow task selection via reset kwargs.
-        task_level = kwargs.get("task_level")
-        if isinstance(task_level, str):
-            self.task_level = task_level
+        task_id = kwargs.get("task_id")
+        TASK_MAPPING = {
+            "easy_scaling": "easy",
+            "medium_cascading": "medium",
+            "hard_chaos": "hard"
+        }
+        if task_id in TASK_MAPPING:
+            self.task_level = TASK_MAPPING[task_id]
+        else:
+            task_level = kwargs.get("task_level")
+            if isinstance(task_level, str):
+                self.task_level = task_level
         return self.reset()
 
     def step(self, action: CloudOpsAction) -> CloudOpsObservation:
