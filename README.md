@@ -1,8 +1,8 @@
 ---
 title: Stochastic CloudOps SRE Environment
 emoji: 🔧
-colorFrom: '#0D1117'
-colorTo: '#58A6FF'
+colorFrom: blue
+colorTo: indigo
 sdk: docker
 pinned: false
 app_port: 7860
