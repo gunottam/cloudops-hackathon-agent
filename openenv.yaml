@@ -16,7 +16,7 @@ tasks:
       The auth-api service is experiencing a CPU overload (94%).
       The agent must identify and fix the root cause efficiently within budget.
     difficulty: "easy"
-    grader: "grader.grade_easy_scaling"
+    grader: "grader:grade_easy_scaling"
   - id: "medium_cascading"
     name: "Cascading Failure with Config Drift"
     description: >
@@ -24,7 +24,7 @@ tasks:
       config drift. The agent must fix root causes in dependency order and use
       ROLLBACK (not RESTART) on the config-drifted service.
     difficulty: "medium"
-    grader: "grader.grade_medium_cascading"
+    grader: "grader:grade_medium_cascading"
   - id: "hard_chaos"
     name: "Chaos Engineering with Mid-Episode Injection"
     description: >
@@ -33,7 +33,7 @@ tasks:
       injects new failures. Budget is tight. The agent must reason about
       root causes, avoid trap states, and adapt to changing conditions.
     difficulty: "hard"
-    grader: "grader.grade_hard_chaos"
+    grader: "grader:grade_hard_chaos"
 metrics:
   - name: "cpu_usage"
   - name: "memory_usage"
