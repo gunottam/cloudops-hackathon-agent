@@ -61,7 +61,12 @@ async def custom_reset(request: Request):
     Accepts task_id (from Meta's grader) or task_level, plus optional seed
     for reproducible episodes.
     """
-    data = await request.json()
+    import json
+    try:
+        data = await request.json()
+    except json.JSONDecodeError:
+        data = {}
+    
     task_id = data.get("task_id")
     task_level = TASK_MAPPING.get(task_id, data.get("task_level", "easy"))
     seed = data.get("seed")
@@ -86,7 +91,12 @@ async def custom_step(request: Request):
     Uses the persistent env instance from /reset so that the full trajectory
     is tracked for trajectory-based grading.
     """
-    data = await request.json()
+    import json
+    try:
+        data = await request.json()
+    except json.JSONDecodeError:
+        data = {}
+        
     action_data = data.get("action", data)
 
     action = CloudOpsAction(
