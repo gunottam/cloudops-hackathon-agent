@@ -25,8 +25,8 @@ from client import EnvClient
 from models import CloudOpsAction, ActionType
 
 # ─── Mandatory environment variables ───
-API_BASE_URL = os.getenv("API_BASE_URL", "https://api.openai.com/v1")
-MODEL_NAME   = os.getenv("MODEL_NAME", "gpt-4-turbo")
+API_BASE_URL = os.getenv("API_BASE_URL") or "https://router.huggingface.co/v1"
+MODEL_NAME   = os.getenv("MODEL_NAME") or "Qwen/Qwen2.5-72B-Instruct"
 HF_TOKEN     = os.getenv("HF_TOKEN", "")
 
 # Use HF_TOKEN as the API key (as per hackathon instructions)
