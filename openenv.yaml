@@ -1,4 +1,9 @@
+spec_version: 1
 name: "stochastic-cloudops-v2"
+type: space
+runtime: fastapi
+app: server.app:app
+port: 7860
 version: "1.0.0"
 description: >
   A stochastic SRE environment simulating a Kubernetes-style microservice cluster

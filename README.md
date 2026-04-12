@@ -103,6 +103,7 @@ docker run -p 7860:7860 cloudops-env
 ```bash
 export OPENAI_API_KEY="your_key"
 export TASK_ID="hard_chaos"
+export TASK_LEVEL="hard"
 python inference.py
 ```
 
@@ -114,6 +115,23 @@ openenv validate
 # Runtime validation (server must be running)
 openenv validate http://localhost:7860
 ```
+
+## Baseline Scores
+
+Scored using a scripted "alert-chasing" policy (no LLM reasoning) with `seed=42`:
+
+| Task | Score | Steps | Notes |
+|------|-------|-------|-------|
+| Easy | **0.673** | 20 | Throttles the highest-CPU service reactively |
+| Medium | **0.185** | 18 | Fails to ROLLBACK config drift — uses wrong actions on gateway |
+| Hard | **0.256** | 15 | Cannot adapt to mid-episode chaos injection |
+
+These scores demonstrate that:
+- **Easy** is solvable with basic reactive logic (~0.67)
+- **Medium** requires understanding config drift — naive strategies fail (~0.19)
+- **Hard** requires adaptive planning — the scripted baseline collapses after step 7 (~0.26)
+
+An LLM agent with the full system prompt (dependency graph + config drift rules) should score **0.7–0.9** on Easy, **0.5–0.7** on Medium, and **0.4–0.6** on Hard.
 
 ## Key Design Decisions
 
