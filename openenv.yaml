@@ -1,20 +1,32 @@
 name: "stochastic-cloudops-v2"
 version: "1.0.0"
-description: "A stochastic SRE environment simulating a Kubernetes-style microservice cluster with cascading failures, metric noise, and delayed action effects."
+description: >
+  A stochastic SRE environment simulating a Kubernetes-style microservice cluster
+  with 5 interdependent services, cascading failures, partial observability,
+  config-drift trap states, budget constraints, and delayed action effects.
 tasks:
   - id: "easy_scaling"
-    name: "Easy Scaling"
-    description: "Fix a single degraded service under moderate CPU load."
+    name: "Single-Fault CPU Overload"
+    description: >
+      The auth-api service is experiencing a CPU overload (94%).
+      The agent must identify and fix the root cause efficiently within budget.
     difficulty: "easy"
     grader: "server.grader.grade_easy_scaling"
   - id: "medium_cascading"
-    name: "Medium Cascading Failure"
-    description: "Handle cascading failures across payment-db and gateway services."
+    name: "Cascading Failure with Config Drift"
+    description: >
+      payment-db is overloaded, cache-redis has memory pressure, and gateway has
+      config drift. The agent must fix root causes in dependency order and use
+      ROLLBACK (not RESTART) on the config-drifted service.
     difficulty: "medium"
     grader: "server.grader.grade_medium_cascading"
   - id: "hard_chaos"
-    name: "Hard Chaos Engineering"
-    description: "Diagnose and recover from simultaneous multi-service failures with high noise."
+    name: "Chaos Engineering with Mid-Episode Injection"
+    description: >
+      Multiple simultaneous failures across auth-api, payment-db, cache-redis,
+      and worker-queue, plus config drift traps. At step 7, a surprise fault
+      injects new failures. Budget is tight. The agent must reason about
+      root causes, avoid trap states, and adapt to changing conditions.
     difficulty: "hard"
     grader: "server.grader.grade_hard_chaos"
 metrics:
@@ -22,3 +34,5 @@ metrics:
   - name: "memory_usage"
   - name: "error_rate"
   - name: "latency_ms"
+  - name: "replica_count"
+  - name: "request_queue"

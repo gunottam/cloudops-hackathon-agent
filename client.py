@@ -1,10 +1,17 @@
+"""
+Type-safe EnvClient for the Stochastic CloudOps Environment.
+
+Translates between our Pydantic models and the OpenEnv wire format.
+"""
 from openenv.core.env_client import EnvClient
 from openenv.core.client_types import StepResult
 from models import CloudOpsAction, CloudOpsObservation, CloudOpsState
 
+
 class CloudOpsEnvClient(EnvClient[CloudOpsAction, CloudOpsObservation, CloudOpsState]):
+
     def _step_payload(self, action: CloudOpsAction) -> dict:
-        # Translates our Pydantic action into the JSON dict sent over the wire
+        """Serialize our action into the JSON dict sent over the wire."""
         return {
             "action_type": action.action_type.value,
             "target_service": action.target_service,
@@ -12,7 +19,7 @@ class CloudOpsEnvClient(EnvClient[CloudOpsAction, CloudOpsObservation, CloudOpsS
         }
 
     def _parse_result(self, payload: dict) -> StepResult:
-        # Translates the raw JSON response back into our type-safe StepResult
+        """Deserialize the wire response into our type-safe StepResult."""
         obs_data = payload.get("observation", {})
         observation = CloudOpsObservation(
             done=payload.get("done", False),
@@ -20,25 +27,30 @@ class CloudOpsEnvClient(EnvClient[CloudOpsAction, CloudOpsObservation, CloudOpsS
             step_count=obs_data.get("step_count", 0),
             active_alerts=obs_data.get("active_alerts", []),
             metrics=obs_data.get("metrics", {}),
-            total_cost=obs_data.get("total_cost", 0.0),
-            stability_score=obs_data.get("stability_score", 0.0),
             current_reward=obs_data.get("current_reward", payload.get("reward") or 0.0),
+            budget_remaining=obs_data.get("budget_remaining", 1.0),
+            incident_summary=obs_data.get("incident_summary", ""),
         )
         return StepResult(
             observation=observation,
             reward=payload.get("reward"),
-            done=payload.get("done", False)
+            done=payload.get("done", False),
         )
 
     def _parse_state(self, payload: dict) -> CloudOpsState:
-        # Translates the metadata state into our CloudOpsState model
+        """Deserialize the state response."""
         return CloudOpsState(
             services=payload.get("services", {}),
             step_count=payload.get("step_count", 0),
-            total_cost_penalty=payload.get("total_cost_penalty", 0.0),
-            budget=payload.get("budget", 100.0),
-            cumulative_penalty=payload.get("cumulative_penalty", 0.0),
+            total_cost=payload.get("total_cost", 0.0),
+            budget=payload.get("budget", 1.0),
+            action_history=payload.get("action_history", []),
+            root_causes=payload.get("root_causes", []),
+            root_causes_fixed=payload.get("root_causes_fixed", []),
+            services_healthy_steps=payload.get("services_healthy_steps", {}),
+            config_drifted=payload.get("config_drifted", {}),
         )
 
-# Maintain the 'EnvClient' name for your inference script import
+
+# Re-export so inference.py can `from client import EnvClient`
 EnvClient = CloudOpsEnvClient

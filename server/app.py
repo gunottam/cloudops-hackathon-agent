@@ -1,17 +1,35 @@
-import uvicorn
+"""
+FastAPI entry point for the Stochastic CloudOps OpenEnv environment.
+
+Uses the OpenEnv SDK's create_fastapi_app factory to register all standard
+endpoints (/health, /schema, /metadata, /mcp, /ws, /openapi.json).
+We override /reset, /step, and /state to support task_id mapping,
+episode-persistent trajectory tracking, and full state inspection.
+"""
 import os
-from fastapi import Request
+import uvicorn
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from openenv.core.env_server import create_fastapi_app
 from server.environment import CloudOpsEnvironment
 from models import CloudOpsAction, CloudOpsObservation
 
-# Initialize the base app
+# ─── Create the SDK-managed FastAPI app ───
+# This registers /health, /schema, /metadata, /mcp, /ws, /openapi.json,
+# plus default /reset, /step, /state which we will override below.
 app = create_fastapi_app(
     CloudOpsEnvironment,
     CloudOpsAction,
-    CloudOpsObservation
+    CloudOpsObservation,
 )
+
+# Remove SDK-registered /reset, /step, /state routes so our overrides take priority.
+# We keep /health, /schema, /metadata, /mcp, /ws, /openapi.json from the SDK.
+_override_paths = {"/reset", "/step", "/state"}
+app.routes[:] = [
+    route for route in app.routes
+    if not (hasattr(route, "path") and route.path in _override_paths)
+]
 
 app.add_middleware(
     CORSMiddleware,
@@ -21,43 +39,92 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# HELPER: Meta's grader often sends 'task_id'. 
-# We need to map those IDs back to our levels.
+# ─── Persistent environment instance ───
+# We store a single env instance on app.state so that /reset creates it
+# and /step uses the same one, preserving trajectory for grading.
+app.state.env = CloudOpsEnvironment("easy")
+app.state.env.reset()
+
+# ─── Task ID mapping ───
 TASK_MAPPING = {
-    "easy_scaling": "easy",
-    "medium_cascading": "medium",
-    "hard_chaos": "hard"
+    "easy_scaling":      "easy",
+    "medium_cascading":  "medium",
+    "hard_chaos":        "hard",
 }
 
-@app.post("/reset")
+
+@app.post("/reset", tags=["Environment Control"])
 async def custom_reset(request: Request):
     """
-    Override the default reset to ensure task_id from Meta 
-    is correctly mapped to our Environment levels.
+    Reset the environment for a new episode.
+
+    Accepts task_id (from Meta's grader) or task_level, plus optional seed
+    for reproducible episodes.
     """
     data = await request.json()
-    # Check for Meta's task_id first, then fallback to task_level
     task_id = data.get("task_id")
     task_level = TASK_MAPPING.get(task_id, data.get("task_level", "easy"))
-    
-    # Get the environment instance from the app state
-    # The SDK usually stores it in app.state.env
-    env = app.state.env
-    # Set the task_level then call reset (reset() takes no args)
-    env.task_level = task_level
-    observation = env.reset()
-    
+    seed = data.get("seed")
+
+    env = CloudOpsEnvironment(task_level=task_level)
+    observation = env.reset(seed=seed)
+    app.state.env = env
+
+    obs_dict = observation.model_dump()
     return {
-        "observation": observation.model_dump() if hasattr(observation, 'model_dump') else observation,
+        "observation": obs_dict,
         "done": False,
         "reward": 0.0,
-        "info": {"task_id": task_id, "task_level": task_level}
     }
 
+
+@app.post("/step", tags=["Environment Control"])
+async def custom_step(request: Request):
+    """
+    Execute one step in the environment.
+
+    Uses the persistent env instance from /reset so that the full trajectory
+    is tracked for trajectory-based grading.
+    """
+    data = await request.json()
+    action_data = data.get("action", data)
+
+    action = CloudOpsAction(
+        action_type=action_data.get("action_type", "no_op"),
+        target_service=action_data.get("target_service", "gateway"),
+        parameters=action_data.get("parameters", {}),
+    )
+
+    env = app.state.env
+    observation = env.step(action)
+
+    obs_dict = observation.model_dump()
+    return {
+        "observation": obs_dict,
+        "done": observation.done,
+        "reward": observation.reward,
+    }
+
+
+@app.get("/state", tags=["State Management"])
+async def get_state():
+    """
+    Return the full ground-truth state including trajectory history.
+
+    This is used by the grader to evaluate the agent's full action sequence,
+    not just the final reward.
+    """
+    env = app.state.env
+    state = env.state
+    return state.model_dump()
+
+
+# ─── Entry point ───
+
 def main():
-    # Use the port from environment variable (HF default is 7860)
     port = int(os.getenv("PORT", 7860))
     uvicorn.run(app, host="0.0.0.0", port=port)
+
 
 if __name__ == "__main__":
     main()

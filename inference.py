@@ -1,111 +1,173 @@
+"""
+LLM-powered SRE Agent for the Stochastic CloudOps Environment.
+
+Uses structured reasoning to:
+  1. Analyze service telemetry and active alerts
+  2. Identify root causes vs. symptoms using dependency knowledge
+  3. Choose cost-efficient remediation actions
+  4. Avoid trap states (config drift requires ROLLBACK, not RESTART)
+
+Outputs follow the mandatory Meta logging format:
+  [START] task=<task_name> env=<benchmark> model=<model_name>
+  [STEP]  step=<n> action=<action_str> reward=<0.00> done=<true|false> error=<msg|null>
+  [END]   success=<true|false> steps=<n> score=<0.000> rewards=<r1,r2,...,rn>
+"""
 import os
-import re
 import json
-import time
-from typing import List
+import re
+from typing import Optional
 from openai import OpenAI
 from client import EnvClient
 from models import CloudOpsAction, ActionType
 
+# ─── Configuration ───
 API_BASE_URL = os.getenv("API_BASE_URL", "https://api.openai.com/v1")
-MODEL_NAME = os.getenv("MODEL_NAME", "gpt-4-turbo")
-HF_TOKEN = os.getenv("HF_TOKEN")
-API_KEY = os.getenv("OPENAI_API_KEY", HF_TOKEN or "dummy-key")
+MODEL_NAME   = os.getenv("MODEL_NAME", "gpt-4-turbo")
+HF_TOKEN     = os.getenv("HF_TOKEN")
+API_KEY      = os.getenv("OPENAI_API_KEY", HF_TOKEN or "dummy-key")
 
-def parse_llm_action(text: str) -> CloudOpsAction:
-    """Robust parser for SRE reasoning and action extraction."""
+VALID_ACTIONS  = [a.value for a in ActionType]
+VALID_SERVICES = ["gateway", "auth-api", "payment-db", "cache-redis", "worker-queue"]
+
+SYSTEM_PROMPT = """You are an expert Site Reliability Engineer (SRE) Agent managing a production Kubernetes cluster with 5 microservices.
+
+## CLUSTER ARCHITECTURE (Dependency Graph)
+  gateway → auth-api → cache-redis
+  gateway → payment-db
+  worker-queue → payment-db, cache-redis
+
+When an upstream service is sick, its dependents cascade-fail. Fix root causes first.
+
+## AVAILABLE ACTIONS
+| Action      | Effect                                  | Cost  | Delay  |
+|-------------|-----------------------------------------|-------|--------|
+| scale_up    | Reduces CPU load significantly          | HIGH  | 2 steps|
+| scale_down  | Frees budget but increases load risk    | LOW   | instant|
+| restart     | Resets memory/queue, brief error spike  | MED   | instant|
+| throttle    | Reduces CPU load, increases latency     | LOW   | instant|
+| optimize    | Small steady improvement, no side-effects| LOW  | instant|
+| rollback    | ONLY fix for config-drift failures      | MED   | instant|
+| no_op       | Observe — sometimes the wisest choice   | FREE  | instant|
+
+## CRITICAL RULES
+1. If a service has config drift, ONLY rollback fixes it. restart/scale_up will NOT help.
+2. Fix upstream services (auth-api, payment-db) BEFORE downstream (gateway).
+3. Watch your budget — overspending terminates the episode.
+4. Don't thrash: repeating the same action on the same target is penalized.
+5. SCALE_UP is delayed 2 steps — plan ahead.
+
+## YOUR RESPONSE FORMAT
+Respond with a JSON object only:
+{"reasoning": "brief analysis", "action": "<action_type>", "target": "<service_name>"}
+"""
+
+
+def parse_llm_response(text: str) -> CloudOpsAction:
+    """Parse LLM response — tries JSON first, falls back to keyword extraction."""
+    # Try JSON parsing
+    try:
+        # Extract JSON from markdown code blocks if present
+        json_match = re.search(r'\{[^}]+\}', text, re.DOTALL)
+        if json_match:
+            data = json.loads(json_match.group())
+            action_str = data.get("action", "no_op").lower().strip()
+            target_str = data.get("target", "gateway").lower().strip()
+
+            # Validate
+            if action_str in VALID_ACTIONS and target_str in VALID_SERVICES:
+                return CloudOpsAction(
+                    action_type=ActionType(action_str),
+                    target_service=target_str,
+                )
+    except (json.JSONDecodeError, ValueError):
+        pass
+
+    # Fallback: keyword extraction
+    text_lower = text.lower()
     action_type = ActionType.NO_OP
-    target_service = "gateway" # Default target
-    
-    text_upper = text.upper()
-    # Updated to match the new ActionType Enum
-    if "RESTART" in text_upper:
-        action_type = ActionType.RESTART
-    elif "SCALE_UP" in text_upper:
-        action_type = ActionType.SCALE_UP
-    elif "THROTTLE" in text_upper:
-        action_type = ActionType.THROTTLE
-    elif "OPTIMIZE" in text_upper:
-        action_type = ActionType.OPTIMIZE_CODE
-        
-    # Regex to find auth-api, payment-db, or gateway in the text
-    match = re.search(r"(auth-api|payment-db|gateway)", text, re.IGNORECASE)
-    if match:
-        target_service = match.group(1).lower()
-        
+    target_service = "gateway"
+
+    for at in [ActionType.ROLLBACK, ActionType.SCALE_UP, ActionType.SCALE_DOWN,
+               ActionType.RESTART, ActionType.THROTTLE, ActionType.OPTIMIZE]:
+        if at.value in text_lower:
+            action_type = at
+            break
+
+    for svc in VALID_SERVICES:
+        if svc in text_lower:
+            target_service = svc
+            break
+
     return CloudOpsAction(action_type=action_type, target_service=target_service)
 
+
+def format_metrics(obs) -> str:
+    """Format observation metrics into a clear table for the LLM."""
+    lines = []
+    for name, m in obs.metrics.items():
+        lat_str = f"{m.latency_ms:.0f}ms" if m.latency_ms > 0 else "N/A (missing)"
+        lines.append(
+            f"  {name:15s}  CPU={m.cpu_usage:5.1f}%  MEM={m.memory_usage:5.1f}%  "
+            f"ERR={m.error_rate:.3f}  LAT={lat_str:>8s}  "
+            f"REPLICAS={m.replica_count}  QUEUE={m.request_queue}"
+        )
+    return "\n".join(lines)
+
+
 def main():
+    task_id = os.getenv("TASK_ID", "easy_scaling")
     task_level = os.getenv("TASK_LEVEL", "easy")
     env_name = "stochastic-cloudops-v2"
-    
-    print(f"[START] task={task_level} env={env_name} model={MODEL_NAME}", flush=True)
-    
+
+    print(f"[START] task={task_id} env={env_name} model={MODEL_NAME}", flush=True)
+
     client = OpenAI(base_url=API_BASE_URL, api_key=API_KEY)
     env_client = EnvClient("http://127.0.0.1:7860").sync()
-    
+
     try:
-        result = env_client.reset(task_level=task_level)
+        result = env_client.reset(task_id=task_id, task_level=task_level)
         obs = result.observation
         done = result.done
     except Exception as e:
-        print(f"Failed to reset environment: {e}")
+        print(f"[END] success=false steps=0 score=0.000 rewards=", flush=True)
         return
-        
-    system_prompt = (
-        "You are an Advanced SRE Agent. You are managing a cluster with 3 services: auth-api, payment-db, gateway.\n"
-        "Your goal is to maintain system health while minimizing cost and operational noise.\n\n"
-        "CRITICAL SYSTEM DYNAMICS:\n"
-        "1. Metrics are noisy and may have missing signals. Cross-reference CPU, Memory, and Error rates.\n"
-        "2. SCALE_UP is effective but has a 1-step deployment delay and high cost.\n"
-        "3. RESTART is immediate but causes a temporary spike in error rates.\n"
-        "4. Dependencies: auth-api CPU spikes cause gateway errors. payment-db load affects latency.\n\n"
-        "ACTIONS: RESTART, SCALE_UP, THROTTLE, OPTIMIZE_CODE, NO_OP.\n"
-        "FORMAT: Your response must conclude with 'action=<ACTION> target=<SERVICE>'."
-    )
-    
-    messages = [{"role": "system", "content": system_prompt}]
-    step_count = 0
-    score_total = 0.0
-    success = False
+
+    messages = [{"role": "system", "content": SYSTEM_PROMPT}]
     rewards = []
-    
-    while not done and step_count < 15:
+    step_count = 0
+
+    while not done and step_count < 20:
         step_count += 1
-        
-        # Format metrics clearly for the LLM
-        metrics_summary = "\n".join([
-            f"- {name}: CPU={m.cpu_usage:.1f}%, Mem={m.memory_usage:.1f}%, Err={m.error_rate:.2f}, Lat={m.latency_ms}ms"
-            for name, m in obs.metrics.items()
-        ])
-        
-        user_message = (
-            f"--- STEP {step_count} ---\n"
-            f"Active Alerts: {', '.join(obs.active_alerts) if obs.active_alerts else 'None'}\n"
-            f"Telemetry:\n{metrics_summary}\n"
-            "Analyze metrics and dependencies. What remediation do you apply?"
-        )
-        
-        messages.append({"role": "user", "content": user_message})
-        
         error_msg = "null"
+
+        # Build context-rich user message
+        user_msg = (
+            f"─── STEP {step_count} ───\n"
+            f"Budget Remaining: {obs.budget_remaining:.2f}\n"
+            f"Alerts: {', '.join(obs.active_alerts) if obs.active_alerts else 'None'}\n"
+            f"Incident: {obs.incident_summary}\n"
+            f"Telemetry:\n{format_metrics(obs)}\n\n"
+            f"Decide your next action. Respond with JSON: "
+            f'{{"reasoning": "...", "action": "...", "target": "..."}}'
+        )
+        messages.append({"role": "user", "content": user_msg})
+
         try:
             response = client.chat.completions.create(
                 model=MODEL_NAME,
                 messages=messages,
-                temperature=0.2 # Slight temperature for better reasoning
+                temperature=0.15,
+                max_tokens=300,
             )
             llm_text = response.choices[0].message.content
             messages.append({"role": "assistant", "content": llm_text})
-            
-            action = parse_llm_action(llm_text)
-            action_str = f"{action.action_type.value}:{action.target_service}"
-            
+            action = parse_llm_response(llm_text)
         except Exception as e:
-            error_msg = str(e).replace('\n', '_').replace(' ', '_') 
+            error_msg = str(e).replace('\n', ' ')[:100]
             action = CloudOpsAction(action_type=ActionType.NO_OP, target_service="gateway")
-            action_str = "ERROR"
-            
+
+        action_str = f"{action.action_type.value}:{action.target_service}"
+
         if error_msg == "null":
             try:
                 result = env_client.step(action)
@@ -113,23 +175,35 @@ def main():
                 done = result.done
                 reward = result.reward or 0.0
                 rewards.append(reward)
-                score_total += reward
             except Exception as e:
-                error_msg = str(e).replace('\n', '_').replace(' ', '_')
-                done, reward = True, 0.0
+                error_msg = str(e).replace('\n', ' ')[:100]
+                done = True
+                reward = 0.0
+                rewards.append(reward)
         else:
-            reward, done = 0.0, True
-            
-        print(f"[STEP] step={step_count} action={action_str} reward={reward:.2f} done={str(done).lower()} error={error_msg}", flush=True)
-        
-        # A 0.85 total score is a very strong pass in this stochastic environment
-        if score_total >= 0.85 and not obs.active_alerts:
-            success = True
-            
+            reward = 0.0
+            rewards.append(reward)
+
+        print(
+            f"[STEP] step={step_count} action={action_str} "
+            f"reward={reward:.2f} done={str(done).lower()} error={error_msg}",
+            flush=True,
+        )
+
+    # Final score: average of all step rewards, clamped (0, 1)
+    if rewards:
+        final_score = max(0.01, min(0.99, sum(rewards) / len(rewards)))
+    else:
+        final_score = 0.01
+
+    success = str(final_score >= 0.5).lower()
     rewards_str = ",".join(f"{r:.2f}" for r in rewards)
-    # Final score normalization to ensure (0, 1) range
-    final_score = max(0.01, min(0.99, score_total / step_count if step_count > 0 else 0))
-    print(f"[END] success={str(success).lower()} steps={step_count} score={final_score:.3f} rewards={rewards_str}", flush=True)
+    print(
+        f"[END] success={success} steps={step_count} "
+        f"score={final_score:.3f} rewards={rewards_str}",
+        flush=True,
+    )
+
 
 if __name__ == "__main__":
     main()
