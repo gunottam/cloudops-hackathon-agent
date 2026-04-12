@@ -7,6 +7,11 @@ Uses structured reasoning to:
   3. Choose cost-efficient remediation actions
   4. Avoid trap states (config drift requires ROLLBACK, not RESTART)
 
+Mandatory environment variables:
+  API_BASE_URL   The API endpoint for the LLM
+  MODEL_NAME     The model identifier to use for inference
+  HF_TOKEN       Your Hugging Face / API key
+
 Outputs follow the mandatory Meta logging format:
   [START] task=<task_name> env=<benchmark> model=<model_name>
   [STEP]  step=<n> action=<action_str> reward=<0.00> done=<true|false> error=<msg|null>
@@ -15,16 +20,21 @@ Outputs follow the mandatory Meta logging format:
 import os
 import json
 import re
-from typing import Optional
 from openai import OpenAI
 from client import EnvClient
 from models import CloudOpsAction, ActionType
 
-# ─── Configuration ───
+# ─── Mandatory environment variables ───
 API_BASE_URL = os.getenv("API_BASE_URL", "https://api.openai.com/v1")
 MODEL_NAME   = os.getenv("MODEL_NAME", "gpt-4-turbo")
-HF_TOKEN     = os.getenv("HF_TOKEN")
-API_KEY      = os.getenv("OPENAI_API_KEY", HF_TOKEN or "dummy-key")
+HF_TOKEN     = os.getenv("HF_TOKEN", "")
+
+# Use HF_TOKEN as the API key (as per hackathon instructions)
+# Fall back to OPENAI_API_KEY for local development
+API_KEY = HF_TOKEN or os.getenv("OPENAI_API_KEY", "dummy-key")
+
+# Environment URL
+ENV_URL = os.getenv("ENV_URL", "http://127.0.0.1:7860")
 
 VALID_ACTIONS  = [a.value for a in ActionType]
 VALID_SERVICES = ["gateway", "auth-api", "payment-db", "cache-redis", "worker-queue"]
@@ -66,14 +76,12 @@ def parse_llm_response(text: str) -> CloudOpsAction:
     """Parse LLM response — tries JSON first, falls back to keyword extraction."""
     # Try JSON parsing
     try:
-        # Extract JSON from markdown code blocks if present
         json_match = re.search(r'\{[^}]+\}', text, re.DOTALL)
         if json_match:
             data = json.loads(json_match.group())
             action_str = data.get("action", "no_op").lower().strip()
             target_str = data.get("target", "gateway").lower().strip()
 
-            # Validate
             if action_str in VALID_ACTIONS and target_str in VALID_SERVICES:
                 return CloudOpsAction(
                     action_type=ActionType(action_str),
@@ -121,8 +129,9 @@ def main():
 
     print(f"[START] task={task_id} env={env_name} model={MODEL_NAME}", flush=True)
 
+    # OpenAI Client — mandatory per hackathon rules
     client = OpenAI(base_url=API_BASE_URL, api_key=API_KEY)
-    env_client = EnvClient("http://127.0.0.1:7860").sync()
+    env_client = EnvClient(ENV_URL).sync()
 
     try:
         result = env_client.reset(task_id=task_id, task_level=task_level)
@@ -142,7 +151,7 @@ def main():
 
         # Build context-rich user message
         user_msg = (
-            f"─── STEP {step_count} ───\n"
+            f"--- STEP {step_count} ---\n"
             f"Budget Remaining: {obs.budget_remaining:.2f}\n"
             f"Alerts: {', '.join(obs.active_alerts) if obs.active_alerts else 'None'}\n"
             f"Incident: {obs.incident_summary}\n"
@@ -168,19 +177,16 @@ def main():
 
         action_str = f"{action.action_type.value}:{action.target_service}"
 
-        if error_msg == "null":
-            try:
-                result = env_client.step(action)
-                obs = result.observation
-                done = result.done
-                reward = result.reward or 0.0
-                rewards.append(reward)
-            except Exception as e:
-                error_msg = str(e).replace('\n', ' ')[:100]
-                done = True
-                reward = 0.0
-                rewards.append(reward)
-        else:
+        # Always step the environment (even if LLM failed — use NO_OP fallback)
+        try:
+            result = env_client.step(action)
+            obs = result.observation
+            done = result.done
+            reward = result.reward or 0.0
+            rewards.append(reward)
+        except Exception as e:
+            error_msg = str(e).replace('\n', ' ')[:100]
+            done = True
             reward = 0.0
             rewards.append(reward)
 
