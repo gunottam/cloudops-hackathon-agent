@@ -10,14 +10,15 @@ description: >
   with 5 interdependent services, cascading failures, partial observability,
   config-drift trap states, budget constraints, and delayed action effects.
 tasks:
-  - id: "easy_scaling"
+  easy_scaling:
     name: "Single-Fault CPU Overload"
     description: >
       The auth-api service is experiencing a CPU overload (94%).
       The agent must identify and fix the root cause efficiently within budget.
     difficulty: "easy"
     grader: "grader:grade_easy_scaling"
-  - id: "medium_cascading"
+
+  medium_cascading:
     name: "Cascading Failure with Config Drift"
     description: >
       payment-db is overloaded, cache-redis has memory pressure, and gateway has
@@ -25,7 +26,8 @@ tasks:
       ROLLBACK (not RESTART) on the config-drifted service.
     difficulty: "medium"
     grader: "grader:grade_medium_cascading"
-  - id: "hard_chaos"
+
+  hard_chaos:
     name: "Chaos Engineering with Mid-Episode Injection"
     description: >
       Multiple simultaneous failures across auth-api, payment-db, cache-redis,
@@ -34,6 +36,7 @@ tasks:
       root causes, avoid trap states, and adapt to changing conditions.
     difficulty: "hard"
     grader: "grader:grade_hard_chaos"
+
 metrics:
   - name: "cpu_usage"
   - name: "memory_usage"

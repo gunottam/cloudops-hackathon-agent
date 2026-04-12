@@ -28,15 +28,15 @@ def run_ultimate_validation():
     with open("openenv.yaml", "r") as f:
         manifest = yaml.safe_load(f)
     
-    tasks = manifest.get("tasks", [])
+    tasks = manifest.get("tasks", {})
     if len(tasks) < 3:
         print_fail(f"Found {len(tasks)} tasks. Meta requires at least 3.")
     
     task_ids = []
-    for t in tasks:
+    for t_id, t in tasks.items():
         if "grader" not in t:
-            print_fail(f"Task '{t.get('id')}' is missing the 'grader' property!")
-        task_ids.append(t["id"])
+            print_fail(f"Task '{t_id}' is missing the 'grader' property!")
+        task_ids.append(t_id)
     print_pass(f"Manifest valid. Found 3+ tasks with graders: {task_ids}")
 
     # 2. Check grader.py
