@@ -40,9 +40,9 @@ def run_ultimate_validation():
     print_pass(f"Manifest valid. Found 3+ tasks with graders: {task_ids}")
 
     # 2. Check grader.py
-    print_step("Verifying grader.py exists")
-    if not os.path.exists("grader.py"):
-        print_fail("grader.py is missing!")
+    print_step("Verifying server/grader.py exists")
+    if not os.path.exists("server/grader.py"):
+        print_fail("server/grader.py is missing!")
     print_pass("Grader script found.")
 
     # 3. Test API and Reward Bounds
