@@ -3,7 +3,7 @@ import os
 from fastapi import Request
 from fastapi.middleware.cors import CORSMiddleware
 from openenv.core.env_server import create_fastapi_app
-from environment import CloudOpsEnvironment
+from server.environment import CloudOpsEnvironment
 from models import CloudOpsAction, CloudOpsObservation
 
 # Initialize the base app
@@ -43,12 +43,15 @@ async def custom_reset(request: Request):
     # Get the environment instance from the app state
     # The SDK usually stores it in app.state.env
     env = app.state.env
-    observation = env.reset(task_level=task_level)
+    # Set the task_level then call reset (reset() takes no args)
+    env.task_level = task_level
+    observation = env.reset()
     
     return {
-        "observation": observation,
+        "observation": observation.model_dump() if hasattr(observation, 'model_dump') else observation,
         "done": False,
-        "info": {"task_id": task_id}
+        "reward": 0.0,
+        "info": {"task_id": task_id, "task_level": task_level}
     }
 
 def main():

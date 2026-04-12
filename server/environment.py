@@ -1,7 +1,10 @@
 import random
 import math
 from typing import List, Dict
-from models import CloudOpsAction, CloudOpsObservation, CloudOpsState, ServiceMetrics, ActionType
+try:
+    from models import CloudOpsAction, CloudOpsObservation, CloudOpsState, ServiceMetrics, ActionType
+except ImportError:
+    from ..models import CloudOpsAction, CloudOpsObservation, CloudOpsState, ServiceMetrics, ActionType
 
 REWARD_MIN = 0.01
 REWARD_MAX = 0.99
@@ -13,6 +16,24 @@ class CloudOpsEnvironment:
         self.max_steps = 15
         self.pending_effects = [] # List of (eta_step, effect_fn)
         self.reset()
+
+    def get_metadata(self):
+        """
+        Required by the openenv server /metadata endpoint.
+        Returns environment metadata for documentation and UI.
+        """
+        from openenv.core.env_server.types import EnvironmentMetadata
+        return EnvironmentMetadata(
+            name="stochastic-cloudops-v2",
+            description="A stochastic SRE environment simulating a Kubernetes-style microservice cluster with cascading failures, metric noise, and delayed action effects.",
+            version="1.0.0",
+        )
+
+    @property
+    def state_data(self):
+        """Return the current state for the /state endpoint."""
+        return self.state
+
     def close(self):
         """
         Required by the openenv server internally during reset/shutdown.
